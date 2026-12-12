@@ -1,0 +1,12 @@
+# Backend-specific ignores; see the repository root .gitignore for the rest.
+.env
+__pycache__/
+logs/
+temp/
+temp_charts/
+*.db
+*.pcap
+*.pcapng
+blocked_ips.json
+runtime_settings.json
+NIDS_Report*.pdf
