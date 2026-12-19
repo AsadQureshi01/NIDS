@@ -46,7 +46,7 @@ cd backend
 python -m venv venv
 venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env           # optional: add email/Telegram alert credentials
+
 uvicorn api_server:app --host 127.0.0.1 --port 8000
 ```
 
