@@ -4,27 +4,39 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-import hmac
 import os
 import re
 
 import config
 
 from utils.reports import export_pdf
-from database import load_logs_df
+from database import (
+    load_logs_df,
+    create_table,
+    mark_interrupted_runs,
+    get_run,
+    get_latest_run,
+    get_overview,
+    clear_all_results,
+)
 from nids_core import (
     start_live_capture_in_thread,
     stop_live_capture,
     analyze_pcap,
     get_learning_status,
+    begin_run,
 )
 from utils.auto_defense import load_blocked_ips, unblock_ip
-from utils.alert import get_recent_alerts
+from utils.alert import get_recent_alerts, clear_recent_alerts, severity_of
 from utils.settings_writer import apply_settings
 from backend_state import state
 
 
 app = FastAPI(title="NIDS API")
+
+# Make sure tables exist, and close runs that a restart cut off.
+create_table()
+mark_interrupted_runs()
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 REPORT_FILE = re.compile(r"^NIDS_Report_[A-Za-z0-9_-]+\.pdf$")
@@ -54,31 +66,6 @@ app.add_middleware(
 )
 
 
-# ---------------- AUTH ----------------
-
-class LoginPayload(BaseModel):
-    username: str
-    password: str
-
-
-@app.post("/api/auth/login")
-def login(payload: LoginPayload):
-    if not config.ADMIN_EMAIL or not config.ADMIN_PASSWORD:
-        raise HTTPException(
-            status_code=503,
-            detail="Login is not configured. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env",
-        )
-
-    user_ok = hmac.compare_digest(
-        payload.username.encode(), config.ADMIN_EMAIL.encode()
-    )
-    pass_ok = hmac.compare_digest(
-        payload.password.encode(), config.ADMIN_PASSWORD.encode()
-    )
-
-    return {"success": user_ok and pass_ok}
-
-
 # ---------------- CAPTURE ----------------
 
 @app.post("/api/capture/start")
@@ -86,10 +73,15 @@ def start_capture(interface: str | None = None):
     if state.capture_running:
         return {"status": "already_running"}
 
-    state.capture_thread = start_live_capture_in_thread(interface)
-    state.capture_running = True
+    if state.pcap_running:
+        raise HTTPException(
+            status_code=409,
+            detail="A PCAP analysis is in progress. Wait for it to finish.",
+        )
 
-    return {"status": "started"}
+    run = start_live_capture_in_thread(interface)
+
+    return {"status": "started", "run_id": run.run_id}
 
 
 @app.post("/api/capture/stop")
@@ -106,6 +98,8 @@ def capture_status():
         "running": state.capture_running,
         "learning": learning,
         "learning_remaining": remaining,
+        "pcap_running": state.pcap_running,
+        "error": state.last_error,
     }
 
 
@@ -122,6 +116,18 @@ async def analyze(
     if not filename.lower().endswith((".pcap", ".pcapng")):
         raise HTTPException(status_code=400, detail="Upload a .pcap or .pcapng file")
 
+    # Live capture and PCAP analysis share one detection engine
+    if state.capture_running:
+        raise HTTPException(
+            status_code=409,
+            detail="Live capture is running. Stop it before analysing a PCAP file.",
+        )
+    if state.pcap_running:
+        raise HTTPException(
+            status_code=409,
+            detail="Another PCAP analysis is still running.",
+        )
+
     os.makedirs("temp", exist_ok=True)
 
     path = os.path.join("temp", filename)
@@ -129,9 +135,22 @@ async def analyze(
     with open(path, "wb") as f:
         f.write(await file.read())
 
-    background_tasks.add_task(analyze_pcap, path)
+    # Create the run now so the browser can follow it by id
+    run = begin_run("pcap", filename)
+    state.pcap_running = True
 
-    return {"status": "started"}
+    background_tasks.add_task(analyze_pcap, path, None, run)
+
+    return {"status": "started", "run_id": run.run_id}
+
+
+@app.get("/api/runs/{run_id}")
+def run_status(run_id: int):
+    """Progress / result of one live capture or PCAP analysis."""
+    run = get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
 
 
 # ---------------- DASHBOARD ----------------
@@ -171,6 +190,91 @@ def summary():
         "unique_attackers": df["src_ip"].nunique(),
         "top_attack": df["reason"].value_counts().idxmax(),
     }
+
+
+@app.get("/api/dashboard/overview")
+def dashboard_overview(source: str = "latest"):
+    """
+    Everything the dashboard shows, for one run.
+
+      source=latest  the most recent run, whether live or PCAP (default)
+      source=live    the most recent live capture
+      source=pcap    the most recent PCAP analysis
+    """
+    if source not in ("latest", "live", "pcap"):
+        raise HTTPException(status_code=400, detail="source must be latest, live or pcap")
+
+    run = get_latest_run(None if source == "latest" else source)
+
+    if run is None:
+        return {
+            "run": None,
+            "summary": {
+                "total_alerts": 0,
+                "unique_attackers": 0,
+                "top_attack": "N/A",
+                "total_packets": 0,
+            },
+            "timeline": [],
+            "protocols": [],
+            "attack_types": [],
+            "alerts": [],
+        }
+
+    # A running capture's counters live in memory and are flushed to the
+    # database only about once a second, so read them directly.
+    live = state.current_run
+    if live is not None and live.run_id == run["id"] and not live.finished:
+        run["total_packets"], run["protocol_counts"] = live.snapshot()
+
+    data = get_overview(run["id"])
+
+    for alert in data["alerts"]:
+        alert["severity"] = severity_of(alert["reason"]).lower()
+
+    protocols = [
+        {"name": name, "value": count}
+        for name, count in sorted(
+            run["protocol_counts"].items(), key=lambda kv: kv[1], reverse=True
+        )
+    ]
+    run.pop("protocol_counts", None)
+
+    return {
+        "run": run,
+        "summary": {
+            "total_alerts": data["total_alerts"],
+            "unique_attackers": data["unique_attackers"],
+            "top_attack": data["attack_types"][0]["name"] if data["attack_types"] else "N/A",
+            "total_packets": run["total_packets"],
+        },
+        "timeline": data["timeline"],
+        "protocols": protocols,
+        "attack_types": data["attack_types"],
+        "alerts": data["alerts"],
+    }
+
+
+@app.post("/api/results/clear")
+def clear_results():
+    """Dashboard 'Clear' button: wipe stored alerts, runs and the live feed."""
+    if state.pcap_running:
+        raise HTTPException(
+            status_code=409,
+            detail="A PCAP analysis is in progress. Wait for it to finish, then clear.",
+        )
+
+    # A capture that is still running keeps going, but starts again from zero
+    run = state.current_run
+    keep_id = None
+    if run is not None and state.capture_running and not run.finished:
+        keep_id = run.run_id
+        run.reset_counters()
+
+    removed = clear_all_results(keep_run_id=keep_id)
+    clear_recent_alerts()
+
+    return {"status": "cleared", "alerts_removed": removed}
 
 
 # ---------------- DEFENSE ----------------

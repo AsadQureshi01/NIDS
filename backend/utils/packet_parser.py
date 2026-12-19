@@ -1,4 +1,4 @@
-from scapy.all import IP, TCP, UDP, Raw
+from scapy.all import IP, TCP, UDP, ICMP, Raw
 from scapy.layers.http import HTTPRequest, HTTPResponse
 
 
@@ -31,6 +31,9 @@ def parse_packet(pkt):
         protocol = "UDP"
         src_port = pkt[UDP].sport
         dst_port = pkt[UDP].dport
+
+    elif ICMP in pkt:
+        protocol = "ICMP"
 
     # -------------------------
     # PAYLOAD EXTRACTION LOGIC

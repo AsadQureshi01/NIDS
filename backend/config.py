@@ -62,12 +62,6 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 
-# ---------------- DASHBOARD LOGIN ---------------- #
-# Login is disabled until both values are set.
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
-
-
 # ---------------- API ---------------- #
 # Comma-separated list of origins allowed to call the API (the React dev server).
 CORS_ORIGINS = [

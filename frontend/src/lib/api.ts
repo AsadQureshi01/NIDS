@@ -1,4 +1,4 @@
-// Backend URL. Set VITE_API_URL in frontend/sentinel-view-main/.env (see .env.example).
+// Backend URL. Set VITE_API_URL in frontend/.env (see .env.example).
 export const API_BASE: string = (
   import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
@@ -15,16 +15,6 @@ async function handle(res: Response) {
     throw new Error(`${res.status}: ${detail}`);
   }
   return res.json();
-}
-
-/* ================= AUTH ================= */
-export async function login(username: string, password: string) {
-  const res = await fetch(`${API_BASE}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
-  });
-  return handle(res);
 }
 
 /* ================= LIVE CAPTURE ================= */
@@ -53,6 +43,66 @@ export async function getLatestAlerts() {
 }
 
 /* ================= DASHBOARD ================= */
+export type DashboardSource = "latest" | "live" | "pcap";
+export type Severity = "critical" | "high" | "medium" | "low";
+
+export interface RunInfo {
+  id: number;
+  source: "live" | "pcap";
+  label: string;
+  status: "running" | "completed" | "stopped" | "error";
+  started_at: string;
+  ended_at: string | null;
+  total_packets: number;
+  expected_packets: number | null;
+  alerts: number;
+  error: string | null;
+}
+
+export interface DashboardAlert {
+  id: number;
+  timestamp: string;
+  src_ip: string;
+  dst_ip: string;
+  protocol: string;
+  dst_port: number;
+  reason: string;
+  severity: Severity;
+}
+
+export interface DashboardOverview {
+  run: RunInfo | null;
+  summary: {
+    total_alerts: number;
+    unique_attackers: number;
+    top_attack: string;
+    total_packets: number;
+  };
+  timeline: { time: string; alerts: number }[];
+  protocols: { name: string; value: number }[];
+  attack_types: { name: string; count: number }[];
+  alerts: DashboardAlert[];
+}
+
+export async function getDashboardOverview(
+  source: DashboardSource = "latest"
+): Promise<DashboardOverview> {
+  const res = await fetch(
+    `${API_BASE}/api/dashboard/overview?source=${encodeURIComponent(source)}`
+  );
+  return handle(res);
+}
+
+export async function clearResults() {
+  const res = await fetch(`${API_BASE}/api/results/clear`, { method: "POST" });
+  return handle(res);
+}
+
+export async function getRun(runId: number): Promise<RunInfo> {
+  const res = await fetch(`${API_BASE}/api/runs/${runId}`);
+  return handle(res);
+}
+
 export async function getDashboardSummary() {
   const res = await fetch(`${API_BASE}/api/dashboard/summary`);
   return handle(res);

@@ -20,6 +20,15 @@ def get_recent_alerts():
     with alert_lock:
         return list(reversed(recent_alerts))
 
+def clear_recent_alerts():
+    """Empty the live alert feed (used by the dashboard Clear button)."""
+    global last_alert_time, last_alert_message
+    with alert_lock:
+        recent_alerts.clear()
+    last_alert_time = 0
+    last_alert_message = ""
+
+
 # ----- legacy alert state -----
 last_alert_time = 0
 last_alert_message = ""

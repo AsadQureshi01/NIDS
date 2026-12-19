@@ -35,9 +35,16 @@ export function StatCard({
   return (
     <Card variant="glass" className="p-6 slide-up">
       <div className="flex items-start justify-between">
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <p className="text-3xl font-bold text-foreground font-mono">{value}</p>
+          <p
+            className={cn(
+              "font-bold text-foreground font-mono break-words",
+              typeof value === "string" && value.length > 14 ? "text-lg" : "text-3xl"
+            )}
+          >
+            {value}
+          </p>
           {change && (
             <p className={cn("text-xs font-medium", changeColors[changeType])}>
               {change}

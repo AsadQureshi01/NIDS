@@ -13,6 +13,7 @@ A real-time Network Intrusion Detection System with a live web dashboard. It cap
 - Severity-classified alerts with cooldown; optional email and Telegram notifications
 - Auto-block of attacker IPs through the Windows firewall (`netsh`)
 - PDF security reports and a threat log stored in SQLite
+- Dashboard that shows the most recent run: live capture or PCAP analysis (switchable), with working search, filters and a Clear button
 
 ## Project structure
 
@@ -41,7 +42,7 @@ cd backend
 python -m venv venv
 venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env           # then edit .env (login + optional alert credentials)
+copy .env.example .env           # optional: add email/Telegram alert credentials
 uvicorn api_server:app --host 127.0.0.1 --port 8000
 ```
 
@@ -55,13 +56,13 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:8080` and sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` from your `.env`.
+Open `http://localhost:8080`. There is no login screen; the app opens straight on the dashboard.
 
 ## Configuration
 
 | Where | What |
 | ----- | ---- |
-| `backend/.env` | Login, email/Telegram credentials, CORS origins, report cover details (see `.env.example`). Never committed. |
+| `backend/.env` | Email/Telegram credentials, CORS origins, report cover details (see `.env.example`). Never committed. |
 | `backend/config.py` | Detection defaults (profile, thresholds, cooldown). |
 | `backend/runtime_settings.json` | Toggles saved from the Settings page. Generated, never committed. |
 | `frontend/.env` | `VITE_API_URL`, the backend address. |
@@ -69,9 +70,20 @@ Open `http://localhost:8080` and sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWOR
 ## Security notes
 
 - Never commit `.env`. Secrets saved from the Settings page are written to `.env`, not to source code.
-- The dashboard login only gates the UI. The API itself has no authentication, so run it on localhost or behind a reverse proxy with auth.
+- There is no login and the API has no authentication, so run it on localhost or behind a reverse proxy with auth.
 - Review the firewall rules NIDS creates (`NIDS_BLOCK_*`) before using AUTO_BLOCK on a machine you care about.
 
 ## License
 
 Developed as an MCA capstone project. All rights reserved.
+
+## Dashboard
+
+Every live capture and every PCAP analysis is stored as a *run*. The dashboard shows one run at a time:
+
+- **Latest run** (default): whichever finished or started last, live or PCAP.
+- **Live capture** / **PCAP**: the most recent run of that kind.
+
+Stats, charts and the alerts table all come from the selected run and refresh automatically while a run is in progress. **Search** matches any column; **Filter** narrows by severity and protocol; **Clear** deletes all stored alerts and runs (a live capture that is running keeps running but restarts from zero).
+
+Live capture and PCAP analysis share one detection engine, so the API refuses to start one while the other is running.

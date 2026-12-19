@@ -37,7 +37,7 @@ src/
 │   └── ui/          # shadcn/ui primitives
 ├── hooks/           # custom hooks
 ├── lib/api.ts       # backend API client
-├── pages/           # Dashboard, Live Capture, PCAP Analyzer, Defense, Reports, Settings, Login
+├── pages/           # Dashboard, Live Capture, PCAP Analyzer, Defense, Reports, Settings
 ├── App.tsx
 └── main.tsx
 ```
