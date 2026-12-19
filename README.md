@@ -15,6 +15,10 @@ A real-time Network Intrusion Detection System with a live web dashboard. It cap
 - PDF security reports and a threat log stored in SQLite
 - Dashboard that shows the most recent run: live capture or PCAP analysis (switchable), with working search, filters and a Clear button
 
+## Hosting limitation
+
+When this project is hosted on Render, **live packet capture and automatic firewall blocking will not work**. The hosted service cannot access a viewer's local network interfaces or Windows firewall, and Render does not provide the elevated, host-level access these features require. You can still use the hosted dashboard for features available through the deployed app, including PCAP analysis if enabled. To use live capture or firewall blocking, run the backend locally on a supported machine with the required network access and permissions.
+
 ## Project structure
 
 ```
